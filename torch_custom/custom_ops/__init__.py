@@ -1,1 +1,2 @@
 from .chunk_gated_delta_rule import npu_prepare_wy_repr_bwd_full
+from .causal_conv1d import causal_conv1d_fla_update, causal_conv1d_fla_prefill

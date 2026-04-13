@@ -1,0 +1,81 @@
+"""setup.py for a torch_custom extension that wraps a CANN custom op.
+
+Defaults target Ascend 910B on CANN 8.5.0 with vendor `custom_transformer`.
+Override with environment variables:
+    ASCEND_HOME_PATH    (default: /usr/local/Ascend/cann-8.5.0)
+    ASCEND_ARCH         (default: aarch64-linux)
+    CUSTOM_OP_VENDOR    (default: custom_transformer)
+"""
+
+import os
+
+import torch  # noqa: F401  (required for torch_npu's NpuExtension)
+from setuptools import setup, find_packages
+from torch.utils.cpp_extension import BuildExtension
+
+import torch_npu
+from torch_npu.utils.cpp_extension import NpuExtension
+
+PYTORCH_NPU_INSTALL_PATH = os.path.dirname(os.path.abspath(torch_npu.__file__))
+BASE_DIR    = os.path.dirname(os.path.realpath(__file__))
+ASCEND_HOME = os.environ.get("ASCEND_HOME_PATH", "/usr/local/Ascend/cann-8.5.0")
+ASCEND_ARCH = os.environ.get("ASCEND_ARCH", "aarch64-linux")
+VENDOR      = os.environ.get("CUSTOM_OP_VENDOR", "custom_transformer")
+VENDOR_DIR  = os.path.join(ASCEND_HOME, "opp", "vendors", VENDOR)
+
+# List every source file explicitly rather than globbing so accidentally
+# leftover .cpp files don't silently break the build.
+source_files = [
+    os.path.join(BASE_DIR, "csrc", "registration.cpp"),
+    os.path.join(BASE_DIR, "csrc", "<OP>.cpp"),
+    os.path.join(BASE_DIR, "csrc", "aclnn_torch_adapter", "NPUBridge.cpp"),
+    os.path.join(BASE_DIR, "csrc", "aclnn_torch_adapter", "NPUStorageImpl.cpp"),
+]
+
+include_dirs = [
+    os.path.join(BASE_DIR, "csrc"),
+    os.path.join(PYTORCH_NPU_INSTALL_PATH, "include"),
+    os.path.join(PYTORCH_NPU_INSTALL_PATH, "include/third_party/acl/inc"),
+    os.path.join(ASCEND_HOME, ASCEND_ARCH, "include"),
+    os.path.join(ASCEND_HOME, ASCEND_ARCH, "include", "aclnn"),
+    os.path.join(VENDOR_DIR, "op_api", "include"),
+    os.path.join(VENDOR_DIR, "op_api", "include", "aclnnop"),
+]
+
+extra_compile_args = []
+for dir_path in include_dirs:
+    if os.path.exists(dir_path):
+        extra_compile_args.append('-I' + dir_path)
+    else:
+        print(f"Warning: Include path does not exist: {dir_path}")
+
+library_dirs = [
+    os.path.join(ASCEND_HOME, ASCEND_ARCH, "lib64"),
+    os.path.join(VENDOR_DIR, "op_api", "lib"),
+]
+libraries = ["ascendcl", "cust_opapi"]
+
+# rpath lets the resulting .so find libcust_opapi.so at runtime without
+# the user having to export LD_LIBRARY_PATH.
+extra_link_args = []
+for d in library_dirs:
+    if os.path.exists(d):
+        extra_link_args += ['-L' + d, '-Wl,-rpath,' + d]
+
+ext = NpuExtension(
+    name="custom_ops_lib",
+    sources=source_files,
+    extra_compile_args=extra_compile_args,
+    library_dirs=library_dirs,
+    libraries=libraries,
+    extra_link_args=extra_link_args,
+)
+
+setup(
+    name="custom_ops",
+    version='1.0',
+    keywords='custom_ops',
+    packages=find_packages(),
+    ext_modules=[ext],
+    cmdclass={"build_ext": BuildExtension},
+)

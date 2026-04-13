@@ -1592,4 +1592,4 @@ else
         build ${BUILD}
     fi
 fi
-} | gawk '{print strftime("[%Y-%m-%d %H:%M:%S]"), $0}'
+} | awk '{ "date +\"[%Y-%m-%d %H:%M:%S]\"" | getline ts; close("date +\"[%Y-%m-%d %H:%M:%S]\""); print ts, $0; fflush() }'

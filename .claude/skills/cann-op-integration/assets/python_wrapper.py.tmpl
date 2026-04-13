@@ -1,0 +1,41 @@
+"""custom_ops/<op>.py — thin Python wrapper around the torch schema.
+
+Keep this layer minimal. Its only job is to let callers pass Python
+lists, NPU tensors, or CPU tensors for index args and forward to the
+compiled schema. Anything heavier (shape checks, reference fallbacks)
+belongs in the caller.
+"""
+
+import torch
+import custom_ops_lib  # noqa: F401  (registers torch.ops.<NS>.*)
+
+
+def _to_int_list(x):
+    """Accept None, a list/tuple, or a torch.Tensor; return list[int] or None."""
+    if x is None:
+        return None
+    if isinstance(x, torch.Tensor):
+        return x.detach().cpu().to(torch.int64).tolist()
+    return list(x)
+
+
+def <OP_NAME>(
+    x,
+    weight,
+    state,
+    indices,
+    bias=None,
+    activation_mode=True,
+    pad_slot_id=-1,
+    aux_indices=None,
+):
+    return torch.ops.<NS>.<OP_NAME>(
+        x,
+        weight,
+        state,
+        _to_int_list(indices),
+        bias,
+        bool(activation_mode),
+        int(pad_slot_id),
+        _to_int_list(aux_indices),
+    )

@@ -1,0 +1,62 @@
+// csrc/<op>.cpp
+//
+// Implements the torch schema declared in registration.cpp by calling
+// the aclnn entrypoint through EXEC_NPU_CMD.
+//
+// Key points:
+// - Argument order passed to EXEC_NPU_CMD must match the aclnn signature
+//   in aclnnop/aclnn_<op>.h exactly, including the trailing output tensor.
+// - Use c10::optional<at::IntArrayRef> for optional index inputs and
+//   c10::optional<at::Tensor> for optional tensor inputs. The adapter's
+//   ConvertType(optional<...>) returns the null aclXxx pointer, which
+//   the host side treats as "absent".
+// - Do NOT call aclnn<Op>GetWorkspaceSize directly. Naive calls segfault
+//   because they skip torch_npu's PTA cache and dlopen-based symbol
+//   resolution. EXEC_NPU_CMD sets both up.
+
+#include <torch/extension.h>
+#include <torch/library.h>
+#include <torch_npu/csrc/core/npu/NPUStream.h>
+#include <torch_npu/csrc/framework/OpCommand.h>
+#include <torch_npu/csrc/framework/utils/OpPreparation.h>
+
+#include "acl/acl.h"
+#include "aclnn_torch_adapter/op_api_common.h"
+
+namespace {
+
+at::Tensor <OP_NAME>(const at::Tensor &x,
+                     const at::Tensor &weight,
+                     const at::Tensor &state,
+                     at::IntArrayRef indices,
+                     const c10::optional<at::Tensor> &bias,
+                     bool activation_mode,
+                     int64_t pad_slot_id,
+                     c10::optional<at::IntArrayRef> aux_indices) {
+    auto out = at::empty(x.sizes(), x.options());
+
+    // Build the optional wrappers the aclnn ABI expects. Fill in each slot
+    // with either the real arg or c10::nullopt.
+    c10::optional<at::IntArrayRef> indices_opt = indices;
+    // e.g. second optional index arg absent in this run mode:
+    c10::optional<at::IntArrayRef> unused_opt = c10::nullopt;
+
+    int64_t act_mode = activation_mode ? 1 : 0;
+    int64_t run_mode = 1;  // example: 0 = prefill, 1 = update
+
+    // Match this positional order to aclnn_<op>.h exactly!
+    EXEC_NPU_CMD(<ACLNN_API>,
+                 x, weight, bias, state,
+                 unused_opt, indices_opt, unused_opt, aux_indices,
+                 act_mode, pad_slot_id, run_mode,
+                 out);
+    return out;
+}
+
+}  // namespace
+
+TORCH_LIBRARY_IMPL(<NS>, PrivateUse1, m) {
+    m.impl("<OP_NAME>",
+           torch::dispatch(c10::DispatchKey::PrivateUse1,
+                           TORCH_FN(<OP_NAME>)));
+}

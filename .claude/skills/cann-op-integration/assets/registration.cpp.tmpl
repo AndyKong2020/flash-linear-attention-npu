@@ -1,0 +1,29 @@
+// csrc/registration.cpp
+//
+// Declares the torch schema(s) in the <NS> namespace. Keep the schema in
+// sync with the aclnn header at
+// ${ASCEND_HOME_PATH}/opp/vendors/<VENDOR>/op_api/include/aclnnop/aclnn_<op>.h
+//
+// Invariants:
+// - Use int[] for index inputs (maps cleanly to aclIntArray and avoids
+//   a silent device->host sync at call time).
+// - Mark optional arguments with `?` in the schema; pass None / nullopt
+//   at call sites to skip.
+// - Bool in the aclnn ABI is int64_t; schema can keep `bool`, convert
+//   in the impl.
+
+#include <torch/library.h>
+#include <torch/extension.h>
+
+TORCH_LIBRARY(<NS>, m) {
+    // Replace arguments / types / order to match your op.
+    m.def("<OP_NAME>("
+          "Tensor x, Tensor weight, Tensor state, "
+          "int[] indices, Tensor? bias, "
+          "bool activation_mode, int pad_slot_id, "
+          "int[]? aux_indices) -> Tensor");
+}
+
+// Keeps the extension importable as a plain Python module.
+// Schemas above register as a side effect of loading this .so.
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {}
